@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Fake Bluetooth for demoing lavender's quick-settings panel (best effort).
+
+Runs bluez's btvirt emulator (built from source during provisioning, since Arch
+does not ship it) to create 1 + N virtual controllers that share an emulated
+radio. hci0 is left to bluetoothd: it's the VM's "laptop" adapter. Each peer
+controller (hci1..hciN) is taken over through the HCI user channel, so
+bluetoothd never sees it. This process then drives it as a discoverable
+device that accepts Just Works pairing.
+
+Must start before bluetooth.service (lavender-btvirt.service, Type=notify).
+Installed to /usr/local/sbin/lavender-btvirt.
+"""
+import ctypes
+import os
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+BTVIRT = "/usr/local/bin/btvirt"
+
+# name, class of device (major/minor/service bits)
+PEERS = [
+    ("Lavender Buds", 0x240404),      # audio: wearable headset
+    ("Lavender Mouse", 0x002580),     # peripheral: pointing device
+    ("Lavender Keyboard", 0x002540),  # peripheral: keyboard
+    ("Lavender Phone", 0x5A020C),     # phone: smartphone
+]
+
+AF_BLUETOOTH = 31
+BTPROTO_HCI = 1
+HCI_CHANNEL_USER = 1
+HCIDEVDOWN = 0x400448CA
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def log(*a):
+    print("lavender-btvirt:", *a, flush=True)
+
+
+def sd_notify(msg: str):
+    path = os.environ.get("NOTIFY_SOCKET")
+    if not path:
+        return
+    if path.startswith("@"):
+        path = "\0" + path[1:]
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        s.connect(path)
+        s.send(msg.encode())
+    finally:
+        s.close()
+
+
+def open_user_channel(dev: int) -> int:
+    """Return a raw fd bound to hciN's user channel (takes it away from the kernel's mgmt/bluetoothd)."""
+    for attempt in range(50):
+        fd = libc.socket(AF_BLUETOOTH, socket.SOCK_RAW | socket.SOCK_CLOEXEC, BTPROTO_HCI)
+        if fd < 0:
+            raise OSError(ctypes.get_errno(), "socket(AF_BLUETOOTH)")
+        libc.ioctl(fd, HCIDEVDOWN, dev)  # in case something powered it up
+        addr = struct.pack("<HHH", AF_BLUETOOTH, dev, HCI_CHANNEL_USER)
+        if libc.bind(fd, addr, len(addr)) == 0:
+            return fd
+        err = ctypes.get_errno()
+        os.close(fd)
+        time.sleep(0.1)
+    raise OSError(err, f"bind user channel hci{dev}: {os.strerror(err)}")
+
+
+class Peer:
+    def __init__(self, dev, name, cod):
+        self.dev, self.name, self.cod = dev, name, cod
+        self.fd = open_user_channel(dev)
+        self.buf = b""
+
+    # --- HCI plumbing -------------------------------------------------------
+    def cmd(self, opcode, params=b"", wait=True):
+        os.write(self.fd, struct.pack("<BHB", 0x01, opcode, len(params)) + params)
+        if not wait:
+            return
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            r, _, _ = select.select([self.fd], [], [], 0.5)
+            if not r:
+                continue
+            pkt = os.read(self.fd, 4096)
+            if len(pkt) >= 6 and pkt[0] == 0x04 and pkt[1] == 0x0E:
+                if struct.unpack_from("<H", pkt, 4)[0] == opcode:
+                    return pkt[6:]
+            elif len(pkt) >= 7 and pkt[0] == 0x04 and pkt[1] == 0x0F:
+                if struct.unpack_from("<H", pkt, 5)[0] == opcode and pkt[3] != 0:
+                    log(f"hci{self.dev}: command {opcode:#06x} failed status {pkt[3]:#x}")
+                    return None
+        log(f"hci{self.dev}: no reply to command {opcode:#06x}")
+
+    def setup(self):
+        name = self.name.encode()
+        self.cmd(0x0C03)                                          # Reset
+        self.cmd(0x0C01, b"\xff" * 8)                             # Set Event Mask: everything
+        self.cmd(0x0C13, name.ljust(248, b"\0"))                  # Write Local Name
+        self.cmd(0x0C24, struct.pack("<I", self.cod)[:3])         # Write Class of Device
+        self.cmd(0x0C56, b"\x01")                                 # Write Simple Pairing Mode
+        eir = bytes([len(name) + 1, 0x09]) + name                 # EIR: complete local name
+        self.cmd(0x0C52, b"\x00" + eir.ljust(240, b"\0"))         # Write Extended Inquiry Response
+        self.cmd(0x0C1A, b"\x03")                                 # Write Scan Enable: inquiry + page
+        log(f"hci{self.dev}: '{self.name}' discoverable")
+
+    # --- event handling -----------------------------------------------------
+    def handle(self):
+        pkt = os.read(self.fd, 4096)
+        if not pkt:
+            return
+        kind = pkt[0]
+        if kind == 0x04 and len(pkt) >= 3:
+            self.on_event(pkt[1], pkt[3:3 + pkt[2]])
+        elif kind == 0x02 and len(pkt) >= 9:
+            self.on_acl(pkt[1:])
+
+    def on_event(self, code, p):
+        if code == 0x04:    # Connection Request -> accept, stay peripheral
+            self.cmd(0x0409, p[0:6] + b"\x01", wait=False)
+        elif code == 0x31:  # IO Capability Request -> NoInputNoOutput (Just Works)
+            self.cmd(0x042B, p[0:6] + b"\x03\x00\x02", wait=False)
+        elif code == 0x33:  # User Confirmation Request -> yes
+            self.cmd(0x042C, p[0:6], wait=False)
+        elif code == 0x17:  # Link Key Request -> none stored
+            self.cmd(0x040C, p[0:6], wait=False)
+        elif code == 0x16:  # PIN Code Request -> 0000
+            self.cmd(0x040D, p[0:6] + b"\x04" + b"0000".ljust(16, b"\0"), wait=False)
+        elif code == 0x03 and p and p[0] == 0:
+            log(f"hci{self.dev}: '{self.name}' connected")
+        elif code == 0x05:
+            log(f"hci{self.dev}: '{self.name}' disconnected")
+
+    def on_acl(self, d):
+        # Minimal L2CAP signalling so the remote side fails fast instead of timing out.
+        hdl, _dlen = struct.unpack_from("<HH", d, 0)
+        handle = hdl & 0x0FFF
+        l2len, cid = struct.unpack_from("<HH", d, 4)
+        if cid != 0x0001 or len(d) < 12:
+            return
+        code, ident, _clen = struct.unpack_from("<BBH", d, 8)
+        data = d[12:]
+        if code == 0x0A:    # Information Request -> not supported
+            itype = data[:2]
+            rsp = struct.pack("<BBH", 0x0B, ident, 4) + itype + b"\x01\x00"
+        elif code == 0x02:  # Connection Request -> PSM not supported
+            scid = data[2:4]
+            rsp = struct.pack("<BBH", 0x03, ident, 8) + b"\x00\x00" + scid + b"\x02\x00\x00\x00"
+        elif code in (0x03, 0x05, 0x07, 0x0B, 0x01):  # responses / reject: ignore
+            return
+        else:               # anything else -> Command Reject (not understood)
+            rsp = struct.pack("<BBH", 0x01, ident, 2) + b"\x00\x00"
+        l2 = struct.pack("<HH", len(rsp), 0x0001) + rsp
+        acl = struct.pack("<BHH", 0x02, handle | 0x2000, len(l2)) + l2
+        os.write(self.fd, acl)
+
+
+def main():
+    if not os.access(BTVIRT, os.X_OK):
+        log("btvirt not installed; no virtual bluetooth")
+        sd_notify("READY=1")
+        return 0
+    subprocess.run(["modprobe", "hci_vhci"], check=False)
+    before = set(os.listdir("/sys/class/bluetooth")) if os.path.isdir("/sys/class/bluetooth") else set()
+    proc = subprocess.Popen([BTVIRT, f"-l{1 + len(PEERS)}"])
+
+    want = 1 + len(PEERS)
+    for _ in range(100):
+        devs = set(os.listdir("/sys/class/bluetooth")) if os.path.isdir("/sys/class/bluetooth") else set()
+        new = sorted((d for d in devs - before if d.startswith("hci") and ":" not in d),
+                     key=lambda d: int(d[3:]))
+        if len(new) >= want:
+            break
+        time.sleep(0.1)
+    else:
+        log(f"expected {want} controllers, got {new}")
+    time.sleep(0.5)  # let the kernel finish its setup of each controller
+
+    # Lowest index stays with bluetoothd; the rest become peers.
+    indices = [int(d[3:]) for d in new]
+    peers = []
+    for idx, (name, cod) in zip(indices[1:], PEERS):
+        try:
+            p = Peer(idx, name, cod)
+            p.setup()
+            peers.append(p)
+        except OSError as e:
+            log(f"hci{idx}: {e}")
+    log(f"adapter for bluetoothd: hci{indices[0] if indices else '?'}; peers: {[p.name for p in peers]}")
+    sd_notify("READY=1")
+
+    fds = {p.fd: p for p in peers}
+    while proc.poll() is None:
+        r, _, _ = select.select(list(fds), [], [], 1.0)
+        for fd in r:
+            try:
+                fds[fd].handle()
+            except OSError as e:
+                log(f"hci{fds[fd].dev}: {e}")
+    log(f"btvirt exited with {proc.returncode}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

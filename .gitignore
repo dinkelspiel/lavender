@@ -1,0 +1,7 @@
+build/
+vm/images/
+vendor/pkgs/
+vendor/qemu/
+.build/
+*.o
+vendor/sysroot/

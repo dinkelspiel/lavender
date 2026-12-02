@@ -1,0 +1,18 @@
+# Rendered to /run/lavender/hostapd.conf by lavender-hwsim-ap (@AP_IF@ = hwsim radio 0).
+interface=@AP_IF@
+driver=nl80211
+ctrl_interface=/run/hostapd
+hw_mode=g
+channel=6
+ieee80211n=1
+ssid=Lavender-Guest
+auth_algs=1
+ignore_broadcast_ssid=0
+
+bss=@AP_IF@_1
+ssid=Lavender-5G
+auth_algs=1
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+wpa_passphrase=lavender123

@@ -1,0 +1,2 @@
+# /etc/pam.d/lavender — used by the lavender lock screen (pam_authenticate only)
+auth include login

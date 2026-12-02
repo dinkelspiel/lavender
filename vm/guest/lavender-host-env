@@ -1,0 +1,13 @@
+#!/bin/sh
+# Copy host-provided session env (QEMU -fw_cfg name=opt/lavender/env) to a
+# world-readable file that lavender-session sources. Run as root at boot by
+# lavender-host-env.service. Installed to /usr/local/sbin/lavender-host-env.
+mkdir -p /run/lavender
+modprobe qemu_fw_cfg 2>/dev/null || true
+src=/sys/firmware/qemu_fw_cfg/by_name/opt/lavender/env/raw
+if [ -r "$src" ]; then
+    cat "$src" > /run/lavender/host.env
+else
+    : > /run/lavender/host.env
+fi
+chmod 0644 /run/lavender/host.env

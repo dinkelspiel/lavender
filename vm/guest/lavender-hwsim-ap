@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Fake Wi-Fi for demoing lavender's quick-settings panel.
+# mac80211_hwsim (radios=2) gives two simulated radios. Radio 0 runs hostapd
+# with two BSSes (open "Lavender-Guest" + WPA2 "Lavender-5G") plus dnsmasq for
+# DHCP; radio 1 stays managed by NetworkManager so `nmcli dev wifi list` shows
+# both networks and connecting to them works (no internet behind them).
+# Installed to /usr/local/sbin/lavender-hwsim-ap; run by lavender-hwsim-ap.service.
+set -euo pipefail
+
+modprobe mac80211_hwsim radios=2 2>/dev/null || true
+
+# hwsim radio 0 has MAC 02:00:00:00:00:00; find its netdev (normally wlan0).
+ap_if=""
+for _ in $(seq 1 50); do
+    for d in /sys/class/net/*; do
+        if [[ "$(cat "$d/address" 2>/dev/null)" == "02:00:00:00:00:00" ]]; then
+            ap_if="${d##*/}"
+        fi
+    done
+    [[ -n "$ap_if" ]] && break
+    sleep 0.2
+done
+[[ -n "$ap_if" ]] || { echo "hwsim radio 0 not found" >&2; exit 1; }
+echo "using $ap_if as AP radio"
+
+if command -v nmcli >/dev/null && nmcli -t general status >/dev/null 2>&1; then
+    nmcli device set "$ap_if" managed no || true
+fi
+
+mkdir -p /run/lavender
+sed "s/@AP_IF@/$ap_if/g" /etc/lavender/hostapd.conf.in > /run/lavender/hostapd.conf
+
+/usr/bin/hostapd /run/lavender/hostapd.conf &
+hostapd_pid=$!
+trap 'kill $hostapd_pid 2>/dev/null' EXIT TERM INT
+
+# Wait for hostapd to create the second BSS netdev.
+for _ in $(seq 1 50); do
+    [[ -e "/sys/class/net/${ap_if}_1" ]] && break
+    sleep 0.2
+done
+
+# DHCP for clients: one subnet per BSS, no gateway/DNS (eth0 stays the uplink).
+ip addr replace 10.77.1.1/24 dev "$ap_if"
+ip addr replace 10.77.2.1/24 dev "${ap_if}_1" 2>/dev/null || true
+if command -v dnsmasq >/dev/null; then
+    dnsmasq --keep-in-foreground --port=0 --bind-interfaces \
+        --interface="$ap_if" --interface="${ap_if}_1" --except-interface=lo \
+        --dhcp-range=10.77.1.100,10.77.1.200,1h --dhcp-range=10.77.2.100,10.77.2.200,1h \
+        --dhcp-option=3 --dhcp-option=6 \
+        --dhcp-leasefile=/run/lavender/dnsmasq.leases --pid-file= &
+fi
+
+# Kick a rescan on the client radio once the APs are beaconing.
+( sleep 3; nmcli device wifi rescan >/dev/null 2>&1 || true ) &
+
+wait "$hostapd_pid"

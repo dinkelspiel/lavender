@@ -1,0 +1,16 @@
+[Unit]
+Description=lavender: virtual bluetooth adapter + fake peer devices (bluez btvirt)
+# Peers must be claimed via the HCI user channel before bluetoothd grabs them.
+Before=bluetooth.service
+ConditionPathExists=/usr/local/bin/btvirt
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/local/sbin/lavender-btvirt
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# lavender-greeter — greetd's greeter command (runs as the `greeter` user on VT1).
+# Starts the lavender compositor in --greeter mode; it runs `lavender-shell --greeter`, which authenticates through
+# greetd and exits after a successful login (greetd then starts /usr/local/bin/lavender-session for the user).
+if [[ -z "${LAVENDER_GREETER_REEXEC:-}" && -x /mnt/lavender/vm/guest/lavender-greeter && "$0" != /mnt/lavender/vm/guest/lavender-greeter ]]; then
+    export LAVENDER_GREETER_REEXEC=1
+    exec /mnt/lavender/vm/guest/lavender-greeter "$@"
+fi
+export XDG_SESSION_TYPE=wayland WLR_NO_HARDWARE_CURSORS=1
+# greetd gives the greeter a real logind session: use it (seatd would need the greeter in its group)
+export LIBSEAT_BACKEND=logind
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+if [[ -r /run/lavender/host.env ]]; then set -a; . /run/lavender/host.env; set +a; fi
+export LAVENDER_SESSION_CMD=/usr/local/bin/lavender-session
+export LAVENDER_TRACE_STARTUP=1
+LOG=/tmp/lavender-greeter.log
+for cand in /mnt/lavender/build/lavender /usr/local/bin/lavender; do
+    if [[ -x "$cand" ]]; then cd "$(dirname "$cand")"; exec "$cand" --greeter >"$LOG" 2>&1; fi
+done
+echo "lavender-greeter: no lavender binary" >"$LOG"
+exit 1

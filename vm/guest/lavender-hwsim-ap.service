@@ -1,0 +1,13 @@
+[Unit]
+Description=lavender: fake Wi-Fi access points (mac80211_hwsim + hostapd)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/lavender-hwsim-ap
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

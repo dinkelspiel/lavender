@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# One-time guest provisioning, run as root by cloud-init (runcmd) on first boot.
+# Installed to /usr/local/sbin/lavender-provision by vm/create.sh.
+# Progress markers ("@@LAVENDER STEP ...@@") and the final result marker
+# ("@@LAVENDER PROVISION-OK@@" / "@@LAVENDER PROVISION-FAILED ...@@") are written
+# straight to the serial port, which create.sh tails. Full output goes to
+# /var/log/lavender-provision.log (and cloud-init's console output).
+set -uo pipefail
+
+mkdir -p /var/lib/lavender
+exec > >(tee -a /var/log/lavender-provision.log) 2>&1
+
+mark() { printf '\n@@LAVENDER %s@@\n' "$*" > /dev/ttyS0 2>/dev/null || true; }
+step() { echo "LAVENDER-STEP: $*"; mark "STEP $*"; }
+fail() {
+    echo "LAVENDER-PROVISION-FAILED: $*"
+    mark "PROVISION-FAILED $*"
+    echo "$*" > /var/lib/lavender/provision-failed
+    sync
+    exit 1
+}
+
+PKGS=(
+    # compositor runtime (wlroots0.20 pulls libdisplay-info, lcms2, libliftoff,
+    # pixman, libseat, libxcb, xcb-util-*, wayland, opengl-driver via mesa)
+    wlroots0.20 wayland wayland-protocols mesa vulkan-swrast vulkan-virtio vulkan-icd-loader
+    libinput libxkbcommon seatd xkeyboard-config
+    # apps the shell launches / demos
+    foot fuzzel imv grim wl-clipboard xdg-utils wtype rtkit wlr-randr librsvg gnome-calculator gnome-text-editor
+    # GNOME app stack: Nautilus, the GNOME (GTK4/libadwaita) file chooser portal, default apps
+    nautilus xdg-desktop-portal xdg-desktop-portal-gnome xdg-desktop-portal-gtk xdg-desktop-portal-wlr
+    loupe papers file-roller showtime decibels gvfs dconf
+    noto-fonts ttf-dejavu adwaita-cursors
+    # quick-settings backends
+    networkmanager wpa_supplicant bluez bluez-utils
+    pipewire pipewire-pulse pipewire-alsa wireplumber
+    brightnessctl polkit hostapd iw dnsmasq
+    # debugging
+    mesa-utils wayland-utils vulkan-tools gdb strace
+)
+
+step "initialising pacman keyring"
+pacman-key --init >/dev/null 2>&1
+pacman-key --populate archlinux >/dev/null 2>&1
+pacman -Sy --noconfirm --needed archlinux-keyring || fail "keyring update"
+
+step "full system upgrade"
+pacman -Su --noconfirm || fail "pacman -Su"
+
+step "installing packages: ${PKGS[*]}"
+pacman -S --noconfirm --needed "${PKGS[@]}" || fail "pacman -S"
+
+step "configuring user lavender"
+for g in video input seat audio render; do
+    getent group "$g" >/dev/null || groupadd -r "$g"
+done
+usermod -aG wheel,video,input,seat,audio,render lavender || fail "usermod"
+install -d -o lavender -g lavender /home/lavender/.local/state/lavender
+cat > /home/lavender/.bash_profile <<'EOF'
+# ~/.bash_profile (lavender VM)
+[[ -f ~/.bashrc ]] && . ~/.bashrc
+
+# Autologin on tty1 starts the lavender session. Set LAVENDER_NO_AUTOSTART=1 to skip.
+if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${LAVENDER_NO_AUTOSTART:-}" && "$(tty)" == /dev/tty1 ]]; then
+    exec /usr/local/bin/lavender-session
+fi
+EOF
+chown lavender:lavender /home/lavender/.bash_profile
+
+step "networking: NetworkManager instead of systemd-networkd"
+systemctl disable systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service 2>/dev/null || true
+
+step "enabling services"
+systemctl enable NetworkManager.service bluetooth.service systemd-timesyncd.service \
+    seatd.service lavender-hwsim-ap.service lavender-btvirt.service \
+    lavender-host-env.service || fail "systemctl enable"
+mkdir -p /mnt/lavender
+
+step "building bluez btvirt (virtual bluetooth controller, best effort)"
+(
+    set -e
+    pacman -S --noconfirm --needed base-devel
+    ver="$(pacman -Q bluez | awk '{print $2}' | cut -d- -f1)"
+    work="$(mktemp -d)"
+    cd "$work"
+    curl -fsSL "https://www.kernel.org/pub/linux/bluetooth/bluez-$ver.tar.xz" | tar xJ
+    cd "bluez-$ver"
+    ./configure --enable-testing --disable-obex --disable-cups --disable-manpages \
+        --disable-systemd --disable-udev --disable-client --disable-tools \
+        --disable-monitor --disable-mesh --disable-midi >/dev/null
+    make -j"$(nproc)" emulator/btvirt >/dev/null
+    install -m755 emulator/btvirt /usr/local/bin/btvirt
+    cd /; rm -rf "$work"
+) && echo "btvirt installed" || echo "WARNING: btvirt build failed; virtual bluetooth disabled"
+
+step "disabling cloud-init for later boots"
+touch /etc/cloud/cloud-init.disabled
+
+step "login screen: greetd + lavender greeter (falls back to tty autologin if the repo share is missing)"
+mkdir -p /mnt/lavender
+mountpoint -q /mnt/lavender || mount -t 9p -o trans=virtio,version=9p2000.L,ro lavender /mnt/lavender 2>/dev/null || true
+if [[ -x /mnt/lavender/vm/guest/enable-greetd.sh ]]; then
+    /mnt/lavender/vm/guest/enable-greetd.sh || echo "greetd setup failed; keeping tty autologin"
+fi
+
+step "cleaning package cache"
+yes | pacman -Scc >/dev/null 2>&1 || true
+
+{
+    echo "provisioned=$(date -Is)"
+    echo "kernel_installed=$(pacman -Q linux 2>/dev/null)"
+    pacman -Q wlroots0.20 foot vulkan-swrast hostapd 2>/dev/null
+    [[ -x /usr/local/bin/btvirt ]] && echo "btvirt=yes" || echo "btvirt=no"
+} > /var/lib/lavender/provisioned
+rm -f /var/lib/lavender/provision-failed
+sync
+echo "LAVENDER-PROVISION-OK"
+mark "PROVISION-OK"

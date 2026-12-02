@@ -1,0 +1,11 @@
+[Unit]
+Description=lavender: import session environment from host (QEMU fw_cfg)
+Before=getty@tty1.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/lavender-host-env
+
+[Install]
+WantedBy=multi-user.target

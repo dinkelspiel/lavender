@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# lavender-session — started from ~/.bash_profile on tty1 (autologin).
+# Installed to /usr/local/bin/lavender-session by vm/create.sh (cloud-init).
+#
+# If the host repo is mounted, the copy in /mnt/lavender/vm/guest is preferred so session-script changes
+# take effect without re-provisioning.
+if [[ -z "${LAVENDER_SESSION_REEXEC:-}" && -x /mnt/lavender/vm/guest/lavender-session && "$0" != /mnt/lavender/vm/guest/lavender-session ]]; then
+    export LAVENDER_SESSION_REEXEC=1
+    exec /mnt/lavender/vm/guest/lavender-session "$@"
+fi
+
+# Runs the lavender compositor. Binary lookup order:
+#   1. /mnt/lavender/build/lavender   (host repo shared read-only over 9p)
+#   2. /usr/local/bin/lavender
+# If none exists (or the compositor exits), drops to an interactive shell so the
+# VM stays usable. Run `lavender-session` again from that shell to retry.
+
+export XDG_SESSION_TYPE=wayland
+export LAVENDER_TRACE_STARTUP=1   # startup milestones in the session log (cheap)
+export XDG_CURRENT_DESKTOP=lavender
+export XDG_SESSION_DESKTOP=lavender
+export WLR_NO_HARDWARE_CURSORS=1
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+# Extra env passed from the host by run-vm.sh (via QEMU fw_cfg, copied to /run
+# by lavender-host-env.service). KEY=VALUE lines, e.g. WLR_RENDERER=pixman.
+if [[ -r /run/lavender/host.env ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    . /run/lavender/host.env
+    set +a
+fi
+
+if [[ ! -e /dev/dri/renderD128 && -z "${WLR_RENDERER:-}" ]]; then
+    export WLR_RENDERER=pixman
+fi
+
+LOGDIR="$HOME/.local/state/lavender"
+LOG="$LOGDIR/session.log"
+mkdir -p "$LOGDIR"
+[[ -f "$LOG" ]] && mv -f "$LOG" "$LOG.old"
+
+BIN=""
+for cand in /mnt/lavender/build/lavender /usr/local/bin/lavender; do
+    if [[ -x "$cand" ]]; then BIN="$cand"; break; fi
+done
+
+fallback_shell() {
+    export LAVENDER_NO_AUTOSTART=1
+    echo
+    echo "  ┌──────────────────────────────────────────────────────────────┐"
+    printf "  │ %-60s │\n" "$1"
+    echo "  │                                                              │"
+    echo "  │ Host repo is mounted read-only at /mnt/lavender (9p).        │"
+    echo "  │ Build on the host (./build.sh), then run: lavender-session   │"
+    echo "  │ Session log: ~/.local/state/lavender/session.log             │"
+    echo "  └──────────────────────────────────────────────────────────────┘"
+    echo
+    exec bash -l
+}
+
+{
+    echo "=== lavender-session $(date -Is) ==="
+    echo "binary: ${BIN:-<none>}"
+    echo "WLR_RENDERER=${WLR_RENDERER:-<auto>} renderD128=$([[ -e /dev/dri/renderD128 ]] && echo yes || echo no)"
+    env | grep -E '^(XDG_|WLR_|LAVENDER_|WAYLAND_)' | sort
+} >>"$LOG"
+
+if [[ -z "$BIN" ]]; then
+    echo "no lavender binary found" >>"$LOG"
+    fallback_shell "No lavender compositor binary found (build/lavender)."
+fi
+
+# Run from the binary's directory so relative lookups (lavender-shell,
+# lavenderctl, ../assets) work straight from the 9p-shared build.
+cd "$(dirname "$BIN")" || true
+# Restart policy (dev loop): SIGTERM/SIGKILL (e.g. `pkill lavender` after a rebuild) restarts immediately.
+# A crash restarts only if the session ran for >10s, so a broken build doesn't loop forever.
+# A clean quit (SUPER+SHIFT+E, status 0) drops to the shell.
+while true; do
+    start=$(date +%s)
+    "$BIN" "$@" >>"$LOG" 2>&1
+    rc=$?
+    echo "=== compositor exited with status $rc ===" >>"$LOG"
+    if [[ $rc -eq 143 || $rc -eq 137 ]]; then echo "=== restarting (killed) ===" >>"$LOG"; continue; fi
+    if [[ $rc -ne 0 && $(( $(date +%s) - start )) -gt 10 ]]; then echo "=== restarting after crash ===" >>"$LOG"; sleep 1; continue; fi
+    break
+done
+cd "$HOME" || true
+# the compositor binds graphical-session.target to lavender-session.target; end it even after a crash
+systemctl --user stop lavender-session.target >/dev/null 2>&1 || true
+# started by greetd (login screen): just end the session → back to the login screen
+if [[ -n "${LAVENDER_FROM_GREETD:-}" ]]; then exit "$rc"; fi
+if [[ $rc -ne 0 ]]; then
+    tail -n 25 "$LOG"
+fi
+fallback_shell "lavender exited (status $rc)."

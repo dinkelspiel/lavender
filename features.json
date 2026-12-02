@@ -1,0 +1,648 @@
+[
+  {
+    "id": "build-all",
+    "category": "build",
+    "description": "./build.sh produces build/lavender, build/lavender-shell, build/lavenderctl with zero errors",
+    "steps": [
+      "./build.sh",
+      "ls build/lavender build/lavender-shell build/lavenderctl"
+    ],
+    "passes": true
+  },
+  {
+    "id": "unit-tests",
+    "category": "build",
+    "description": "tests/run.jai passes (layout model, dwindle, growth rules, config parser, motion math)",
+    "steps": [
+      "./scripts/check.sh shows 'unit tests: OK'"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-start-headless",
+    "category": "compositor",
+    "description": "Compositor starts on headless backend, creates a 1920x1080 output, exposes WAYLAND_DISPLAY and IPC socket",
+    "steps": [
+      "scripts/headless.sh",
+      "ctl get-state returns JSON with one output"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-xdg-map",
+    "category": "compositor",
+    "description": "xdg toplevels map, get keyboard focus, render via scene graph",
+    "steps": [
+      "ctl exec foot",
+      "wait_for windows==1",
+      "shot shows foot window with active border"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-dwindle",
+    "category": "compositor",
+    "description": "Dwindle tiling: 1 window fills page minus gaps_out; 2 windows side by side; 3rd splits focused vertically; closing restores sibling",
+    "steps": [
+      "exec foot x3",
+      "get-windows boxes match dwindle math within 1px",
+      "close middle \u2192 sibling expands"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-borders-gaps",
+    "category": "compositor",
+    "description": "gaps_in=5, gaps_out=20, 2px borders; active border lavender, inactive zinc",
+    "steps": [
+      "shot with 2 windows; inspect border colors"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-layer-shell",
+    "category": "compositor",
+    "description": "Layer-shell surfaces (sidebar) get exclusive zone; tiled area shrinks by sidebar width",
+    "steps": [
+      "start shell",
+      "get-windows: first window x >= 52+20"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-pages-scroll",
+    "category": "compositor",
+    "description": "Workspace has horizontal pages; page next/prev moves view by exactly one usable width; new windows land on current page",
+    "steps": [
+      "exec foot; page next; exec foot",
+      "each window on its own page; screenshot shows only current page"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-page-growth",
+    "category": "compositor",
+    "description": "Page growth rules: can create P+1 only if P non-empty; trailing empty non-current pages pruned",
+    "steps": [
+      "unit test + e2e: page next on empty last page does nothing"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-workspaces",
+    "category": "compositor",
+    "description": "Vertical workspaces numbered; workspace next/prev; SUPER+N jumps (creating up to N); growth/prune rules",
+    "steps": [
+      "ctl workspace 3 \u2192 state shows 3 workspaces, active 3",
+      "leave empty ws3 \u2192 pruned"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-per-ws-scroll",
+    "category": "compositor",
+    "description": "Each workspace remembers its own page offset across switches (ws1 page3, ws2 page2 preserved)",
+    "steps": [
+      "e2e script tests/e2e/per_ws_scroll.sh"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-anim-scroll",
+    "category": "compositor",
+    "description": "Keyboard page/workspace switches animate 180ms ease-out, interruptible (retarget mid-flight)",
+    "steps": [
+      "slowmo shot mid-animation shows two pages partially"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-gesture-swipe",
+    "category": "compositor",
+    "description": "3-finger swipe: follows fingers 1:1, axis lock, rubber band, commit by distance/velocity, spring settle with release velocity",
+    "steps": [
+      "ctl gesture-sim -700 0 120 \u2192 next page",
+      "ctl gesture-sim -200 0 600 \u2192 springs back",
+      "real touchpad in VM/host"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-window-anim",
+    "category": "compositor",
+    "description": "Window open fade+slide 160ms; reflow glide 180ms",
+    "steps": [
+      "slowmo shots"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-focus-move",
+    "category": "compositor",
+    "description": "SUPER+arrows focus spatially incl. across page edge (scrolls); SUPER+SHIFT+arrows swap / move across page",
+    "steps": [
+      "e2e focus/move script"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-move-ws",
+    "category": "compositor",
+    "description": "move-to-workspace N and move-to-page next/prev",
+    "steps": [
+      "e2e"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-floating",
+    "category": "compositor",
+    "description": "Dialogs float centered; SUPER+V toggles; SUPER+drag moves/resizes floating",
+    "steps": [
+      "e2e float toggle; get-windows shows floating box centered"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-fullscreen",
+    "category": "compositor",
+    "description": "SUPER+F fullscreen covers whole output incl. sidebar area; client gets fullscreen state",
+    "steps": [
+      "e2e"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-keybinds-config",
+    "category": "compositor",
+    "description": "Config file parsed (assets/lavender.conf defaults + ~/.config/lavender/lavender.conf); binds work; reload",
+    "steps": [
+      "unit test config parser; ctl key SUPER+Return opens terminal"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-popups",
+    "category": "compositor",
+    "description": "xdg_popup positioning + grab: click outside dismisses; layer-shell popups work",
+    "steps": [
+      "shell popover opens and closes on outside click"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-protocols",
+    "category": "compositor",
+    "description": "Protocol set from SPEC \u00a79 advertised (wayland-info lists them)",
+    "steps": [
+      "wayland-info | grep each"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-screencopy",
+    "category": "compositor",
+    "description": "grim screenshot works (wlr-screencopy)",
+    "steps": [
+      "grim build/shots/x.png succeeds"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-ipc",
+    "category": "compositor",
+    "description": "IPC socket: commands + subscribe event stream + get-state JSON",
+    "steps": [
+      "lavenderctl subscribe prints events on changes"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-media-keys",
+    "category": "compositor",
+    "description": "XF86 volume/brightness keys run wpctl/brightnessctl",
+    "steps": [
+      "VM: press keys, wpctl get-volume changes"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-cursor",
+    "category": "compositor",
+    "description": "Cursor theme rendering, cursor-shape protocol, SUPER+drag cursor feedback",
+    "steps": [
+      "VM visual"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-vulkan",
+    "category": "lilac",
+    "description": "Vulkan renderer: instance/device/swapchain on wl_surface, SDF rounded rects, borders, shadows, premultiplied alpha, resize/scale",
+    "steps": [
+      "shell renders in headless + VM (lavapipe)"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-text",
+    "category": "lilac",
+    "description": "FreeType glyph atlas; Geist 400/500/600 + Lucide icons render crisply at 1x and 2x",
+    "steps": [
+      "shot of sidebar at scale 1 and 2"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-clay",
+    "category": "lilac",
+    "description": "Clay 0.14 bound and used for all layout; text measure callback",
+    "steps": [
+      "shell layout via clay"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-components",
+    "category": "lilac",
+    "description": "Button(variants/sizes), Switch, Slider, Card, Separator, Badge, Tooltip, Input, ListItem, Progress, Spinner, Calendar, Sparkline, ScrollArea, SegmentedControl match shadcn spec",
+    "steps": [
+      "scripts/headless.sh tests/e2e/gallery.sh \u2192 build/shots/gallery.png reviewed"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-motion",
+    "category": "lilac",
+    "description": "Tweens (cubic-bezier) + springs keyed by id, retargetable; frames only while animating",
+    "steps": [
+      "unit tests for bezier/spring",
+      "idle shell CPU ~0%"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-sidebar",
+    "category": "shell",
+    "description": "Left sidebar 52px, layer-shell, exclusive zone, shadcn sidebar styling, sections top/center/bottom",
+    "steps": [
+      "shot"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-cpu-mem",
+    "category": "shell",
+    "description": "CPU and memory items update (1s/2s) with popover sparkline",
+    "steps": [
+      "shot shows % values; popover shows sparkline"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-workspaces",
+    "category": "shell",
+    "description": "Workspace pills reflect compositor state live via IPC; active indicator springs; page dots; click switches",
+    "steps": [
+      "ctl workspace 3 \u2192 pill 3 active in shot",
+      "pointer-click pill 1 \u2192 workspace 1"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-wifi",
+    "category": "shell",
+    "description": "Wi-Fi icon reflects state; popover: switch, current network, list, connect with password input, disconnect, rescan",
+    "steps": [
+      "VM: connect to Lavender-5G with password lavender123"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-bluetooth",
+    "category": "shell",
+    "description": "Bluetooth icon + popover: power switch, paired devices, connect/disconnect, scan",
+    "steps": [
+      "VM (virtual controller if available) or graceful 'No adapter' state"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-volume",
+    "category": "shell",
+    "description": "Volume icon by level/mute; popover slider + mute + output list; reacts to external changes",
+    "steps": [
+      "VM: wpctl set-volume \u2192 icon updates within 2s"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-brightness",
+    "category": "shell",
+    "description": "Brightness item (hidden w/o backlight); popover slider",
+    "steps": [
+      "host/VM: hidden in VM; logic unit-tested"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-date",
+    "category": "shell",
+    "description": "Clock HH/MM + date; updates on minute boundary; calendar popover with month nav",
+    "steps": [
+      "shot"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-battery",
+    "category": "shell",
+    "description": "Battery item (hidden w/o battery) + popover with status/time remaining",
+    "steps": [
+      "unit test sysfs parsing with fixture dir"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-tooltips",
+    "category": "shell",
+    "description": "Tooltips: 500ms first delay, instant afterwards, 125ms ease-out from 0.97",
+    "steps": [
+      "slowmo shot"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-popover-anim",
+    "category": "shell",
+    "description": "Popovers open 150ms (opacity+scale .96 from anchor), close 100ms; Escape/outside click closes",
+    "steps": [
+      "slowmo shots"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-idle",
+    "category": "shell",
+    "description": "Idle shell uses ~0% CPU (no frame callbacks when nothing animates)",
+    "steps": [
+      "VM: top shows lavender-shell 0.0% after 10s idle"
+    ],
+    "passes": true
+  },
+  {
+    "id": "vm-create",
+    "category": "vm",
+    "description": "vm/create.sh provisions Arch VM non-interactively without host root",
+    "steps": [
+      "vm/create.sh exits 0; image exists"
+    ],
+    "passes": true
+  },
+  {
+    "id": "vm-run",
+    "category": "vm",
+    "description": "./run-vm.sh boots straight into lavender (autologin) with GUI window",
+    "steps": [
+      "./run-vm.sh \u2192 lavender desktop visible"
+    ],
+    "passes": true
+  },
+  {
+    "id": "vm-e2e",
+    "category": "vm",
+    "description": "Full session in VM: sidebar, open foot via SUPER+Return, pages, workspaces, wifi connect",
+    "steps": [
+      "vm/screenshot.sh after scripted actions"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-mod-tap",
+    "category": "compositor",
+    "description": "Tapping SUPER alone (no other input, <600ms) broadcasts the overview event; SUPER+key/drag/wheel/gesture never does",
+    "steps": [
+      "VM: wtype -P Super_L -p Super_L opens the overview"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-thumbnails",
+    "category": "compositor",
+    "description": "IPC thumbnail <id>: texture readback of the window (any page/workspace), downscaled RGBA file",
+    "steps": [
+      "headless: thumbnail 1 \u2192 PNG matches window"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-launch-placement",
+    "category": "compositor",
+    "description": "Apps launched via exec open on the workspace/page they were launched from (process session tracking)",
+    "steps": [
+      "exec foot; workspace 3 \u2192 window lands on ws1",
+      "VM: launch Calculator from overview on page 2 \u2192 ws1 page 2"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-images",
+    "category": "lilac",
+    "description": "RGBA image textures with rounded masks, batched draws per texture",
+    "steps": [
+      "overview thumbnails/backdrop/icons render"
+    ],
+    "passes": true
+  },
+  {
+    "id": "lilac-motion-groups",
+    "category": "lilac",
+    "description": "Render-time scale/opacity groups; 0.97 press feedback on buttons, bar items, pills, list rows, tiles; popover scales from its trigger",
+    "steps": [
+      "slowmo shots; code audit vs motion skill"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-bento",
+    "category": "shell",
+    "description": "Empty page \u2192 bento dashboard (user card, clock, workspace hints, neofetch facts, resources, network/power/audio) with fade/scale motion",
+    "steps": [
+      "headless + VM screenshots on an empty workspace"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-overview",
+    "category": "shell",
+    "description": "SUPER overview: blurred backdrop, masonry thumbnails (aspect-correct, no overlap) of the current workspace, hover lift + close button, click focuses & scrolls, swipe/wheel changes workspace",
+    "steps": [
+      "tests/e2e/overview2.sh (in check.sh)",
+      "VM screenshots"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-app-search",
+    "category": "shell",
+    "description": "Search field focused instantly; typing shows fuzzy-ranked app grid with icons, arrow-key navigation, Enter launches here",
+    "steps": [
+      "VM: type calc, Enter \u2192 Calculator on the current page"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-session-lock",
+    "category": "compositor",
+    "description": "ext-session-lock-v1: while locked only lock surfaces render/receive input, no binds/exec; stays locked if the locker dies; a new locker can take over",
+    "steps": [
+      "tests/e2e/lock.sh",
+      "VM: pkill -9 lavender-shell while locked \u2192 still locked \u2192 shell restarts, relocks, unlock works"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-greeter-mode",
+    "category": "compositor",
+    "description": "lavender --greeter: no user config/binds/exec, runs lavender-shell --greeter, exits when the greeter exits (50 ms watch)",
+    "steps": [
+      "tests/e2e/greeter.sh"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-lock",
+    "category": "shell",
+    "description": "SUPER+L lock screen: blurred screen + dim, clock, avatar, hero password field (overview design), PAM on a worker thread, error shake",
+    "steps": [
+      "tests/e2e/lock.sh",
+      "VM: real PAM wrong/right password"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-greeter",
+    "category": "shell",
+    "description": "Login screen (greetd): accounts from /etc/passwd, \u2190/\u2192 or click to switch, password focused instantly, greetd auth + start_session, restart/power",
+    "steps": [
+      "tests/e2e/greeter.sh",
+      "VM: boot \u2192 greeter \u2192 login \u2192 session"
+    ],
+    "passes": true
+  },
+  {
+    "id": "startup-speed",
+    "category": "system",
+    "description": "Startup order optimised: socket \u2192 shell spawn \u2192 wlroots init in parallel; shell Vulkan before first roundtrip; pipeline cache; pollers after first frame. VM: greeter first frame 142 ms after start, Enter\u2192desktop 280 ms, graphical.target 3.9 s",
+    "steps": [
+      "LAVENDER_TRACE_STARTUP=1 milestones",
+      "systemd-analyze in VM"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-window-frames",
+    "category": "compositor",
+    "description": "Windows follow the DE design: rounded-lg corners via a bezel + anti-aliased corner images, 1 px border token, accent ring when focused, no frame in fullscreen; foot/GTK themed to match (dark, Geist, accent via gsettings)",
+    "steps": [
+      "./scripts/headless.sh \u2192 windows have rounded corners and the accent ring",
+      "VM: themed foot windows read as seamless rounded cards; gsettings accent-color follows the accent"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-equal-gaps",
+    "category": "compositor",
+    "description": "The gap between windows equals the outer padding (12 px default; `gaps = N` sets both)",
+    "steps": [
+      "tests/run.jai: default gap between windows equals the outer gap",
+      "tests/e2e/default.sh: windows start at 52+12"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-settings",
+    "category": "shell",
+    "description": "Settings dialog from the sidebar gear / SUPER+comma: blurred backdrop like the overview, T3 Code-style brighter sidebar with search and grouped pages, section cards with rows; 12 pages; changes apply live and persist in lavender.conf",
+    "steps": [
+      "tests/e2e/settings.sh",
+      "VM: SUPER+comma, search 'wifi' + Enter, click accent/wallpaper \u2192 applied live and written to ~/.config/lavender/lavender.conf"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-wallpaper",
+    "category": "shell",
+    "description": "Wallpaper per output (bundled + user pictures), decoded off-thread and cover-cropped, 260 ms crossfade; 'None' shows the solid background colour",
+    "steps": [
+      "tests/e2e/settings.sh: wallpaper tile writes `wallpaper = builtin:nightfall` and the desktop shows it"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-accent",
+    "category": "shell",
+    "description": "Accent colour presets recolour the shell (workspace pill, highlights) and the focused-window ring live",
+    "steps": [
+      "tests/e2e/settings.sh: accent swatch \u2192 `accent = #60a5fa`, ring and pill turn blue"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-idle-lock",
+    "category": "compositor",
+    "description": "Lock after `idle_lock` minutes without input (Settings \u2192 Privacy & Lock), not while idle is inhibited",
+    "steps": [
+      "VM: idle_lock = 1, no input for 68 s \u2192 locked; unlock with password"
+    ],
+    "passes": true
+  },
+  {
+    "id": "comp-output-scale",
+    "category": "compositor",
+    "description": "Per-output scale from Settings \u2192 Displays (`output_scale.<name> = 1.5`), applied on reload and at output creation",
+    "steps": [
+      "headless: output_scale.HEADLESS-1 = 1.5 + reload \u2192 get-state scale 1.5; Settings \u2192 Displays shows 150% selected"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-default-apps",
+    "category": "shell",
+    "description": "Settings \u2192 Default Apps: per-category app picker writing mimeapps.list (Nautilus default for folders), GNOME apps filled in at session start, warning + install command when Nautilus or xdg-desktop-portal-gnome is missing",
+    "steps": [
+      "tests/e2e/settings.sh: Files picker opens, picking writes inode/directory to mimeapps.list",
+      "VM without nautilus: warning cards + nav warning icon; after enable-gnome-apps.sh: Files/Loupe/Papers/\u2026 defaults, no warnings"
+    ],
+    "passes": true
+  },
+  {
+    "id": "gnome-integration",
+    "category": "system",
+    "description": "GNOME app stack: xdg-open folder \u2192 Nautilus; FileManager1.ShowItems (browser 'Show in folder') \u2192 Nautilus with the file selected; GTK4 open dialog \u2192 the Nautilus-based GNOME file chooser via xdg-desktop-portal-gnome, floating, client-sized, opening in < 1 s",
+    "steps": [
+      "VM: lavenderctl exec xdg-open ~ \u2192 Nautilus",
+      "VM: gdbus FileManager1.ShowItems report.txt \u2192 selected in Nautilus",
+      "VM: gnome-text-editor Ctrl+O \u2192 'Pick Files' (org.gnome.Nautilus) floating 896\u00d7556 after 0.7 s"
+    ],
+    "passes": true
+  },
+  {
+    "id": "keys-super",
+    "category": "compositor",
+    "description": "Tap SUPER \u2192 overview / app search; SUPER+\u2190/\u2192 change page like a swipe (focus left/right on SUPER+CTRL); SUPER+SHIFT+\u2190/\u2192 move the window to the neighbouring page; SUPER+SHIFT+1..0 move it to workspace N; no SUPER+left-drag (left clicks go to the app)",
+    "steps": [
+      "tests/e2e/keys.sh"
+    ],
+    "passes": true
+  },
+  {
+    "id": "shell-shortcuts",
+    "category": "shell",
+    "description": "Settings \u2192 Shortcuts: every binding editable (record with binds paused, conflicts ask Replace/Cancel, remove, reset one/all, add built-in or custom command); the complete list is written to the config and reloaded instantly",
+    "steps": [
+      "tests/e2e/settings.sh: record SUPER+T for the terminal \u2192 written + works after reload; conflict with SUPER+Q \u2192 Replace; add a custom command on SUPER+Y; Reset all \u2192 defaults live"
+    ],
+    "passes": true
+  }
+]
