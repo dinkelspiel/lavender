@@ -177,3 +177,27 @@ Two fresh-context reviewers (compositor; shell+lilac) found 22 issues. All high 
 - Window moves by keyboard: SUPER+SHIFT+←/→ = move-to-page prev/next (follows), SUPER+SHIFT+1..0 = move-to-workspace N, swap-with-neighbour on SUPER+ALT+←/→ (and SUPER+SHIFT+↑/↓). SUPER+←/→ still change page.
 - Fix: a window sent to a hidden workspace started a glide nobody ticks → `animating` stayed true forever; hidden workspaces now place windows instantly.
 - tests/e2e/keys.sh rewritten (tap via `wtype -P Super_L -p Super_L`, page/workspace moves); unit tests for the binds.
+
+## 2026-12-02: session 8 (area screenshots)
+- **Fixed `install-local.sh`**: `scripts/vendor.sh` ignored the `file://` URLs that `pacman -Sp` prints once the packages are installed.
+- **Screenshots** (`src/shell/screenshot.jai`):
+  - **Trigger:** `screenshot [area|screen]` IPC. Default binds are Print and SUPER+SHIFT+S for an area, SHIFT+Print for the screen; both actions can be bound in Settings → Shortcuts → System. The compositor names the focused output in the event.
+  - **Selecting:** the shell freezes the output at full resolution (`capture_output_rgba`) and shows the frame on an overlay layer surface with a crosshair cursor (`Surface.cursor_shape`). It dims the rest and draws the selection with an accent outline and a size pill. A hint pill offers Enter for full screen and Esc to cancel.
+  - **Saving:** a worker thread writes the PNG with stb_image_write to `<XDG_PICTURES_DIR>/Screenshots/Screenshot From … .png` and runs `wl-copy --type image/png`. A toast with a thumbnail shows the result.
+  - **Test commands:** `pointer-drag x0 y0 x1 y1 [hold]` and `pointer-release`. `LAVENDER_SCREENSHOT_DIR` keeps test runs out of ~/Pictures.
+- **Verified:** `tests/e2e/screenshot.sh` (in check.sh) covers Esc, right-click and overview cancel, a plain click doing nothing, a 400×250 crop, the clipboard holding image/png, the full screen at 1920×1080, and the toast screenshots. A fresh-context review passed; its findings are fixed:
+  - the stale focused output;
+  - overview or settings opened mid-selection now cancel the shot;
+  - the busy capture slot is retried, and a timeout aborts and shows a toast;
+  - a request during saving is queued;
+  - the overlay closed by the compositor is reaped;
+  - fds are closed with close_range;
+  - thumbnails are subsampled.
+
+### Gotchas (don't repeat)
+- There is a single screencopy slot (`capture`). A screenshot that is cancelled or times out must call `capture_abort_rgba()`, or the overview and lock blur captures fail until the late frame arrives.
+- The wl-copy daemon outlives us, so don't use `run_command` for it: it would keep a captured stdout pipe open. fork/exec it with stdin from the file and fds ≥ 3 closed.
+
+### Next
+- Multi-monitor selection (today only the focused output is frozen).
+- Click the toast to open the image or its folder.

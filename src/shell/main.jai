@@ -21,6 +21,7 @@
 #load "sysinfo.jai";
 #load "desktop.jai";
 #load "overview.jai";
+#load "screenshot.jai";
 #load "auth.jai";
 #load "lockscreen.jai";
 #load "imgload.jai";
@@ -88,11 +89,12 @@ ipc_on_readable :: () {
     while true {
         line, ok := line_reader_pop(*ipc_reader);
         if !ok break;
-        if contains(line, "\"event\":\"lock\"") { if settings.surface settings_close(); lock_request(); continue; }
+        if contains(line, "\"event\":\"lock\"") { if settings.surface settings_close(); shot_cancel(); lock_request(); continue; }
         if contains(line, "\"event\":\"config\"") { prefs_load(); prefs_applied(); continue; }
         if contains(line, "\"event\":\"settings\"") {
             j, jok := json_parse(line,, temp);
             p := ifx jok then json_text(json_field(j, "page")) else "";
+            if p != "close" shot_cancel();
             if p == "close" settings_close();
             else if p settings_open(p);
             else settings_toggle();
@@ -101,7 +103,13 @@ ipc_on_readable :: () {
         if contains(line, "\"event\":\"overview\"") {
             j, jok := json_parse(line,, temp);
             a := ifx jok then json_text(json_field(j, "action")) else "toggle";
+            if a != "close" shot_cancel();
             if a == "open" overview_open(); else if a == "close" overview_close(); else overview_toggle();
+            continue;
+        }
+        if contains(line, "\"event\":\"screenshot\"") {
+            j, jok := json_parse(line,, temp);
+            shot_request(ifx jok then json_text(json_field(j, "mode")) else "area", ifx jok then json_text(json_field(j, "output")) else "");
             continue;
         }
         if begins_with(line, "{\"ok\":true,\"windows\":") {
@@ -203,6 +211,7 @@ on_pointer_change :: (s: *Surface) {
 
 on_key_event :: (sym: u32, utf8: string) {
     if auth_screen.active { auth_key(sym, utf8); return; }
+    if shot.phase == .SELECTING { shot_key(sym); return; }
     if settings.surface { settings_key(sym, utf8); return; }
     if overview.surface { overview_key(sym, utf8); return; }
     // keyboard is routed to the open popover (the sidebar requests exclusive focus while one is open)
@@ -272,6 +281,8 @@ main :: () {
         popover_reap();
         overview_tick();
         overview_reap();
+        shot_tick();
+        shot_reap();
         settings_tick();
         settings_reap();
         prefs_tick();
@@ -281,13 +292,14 @@ main :: () {
         wl_display_flush(wl.display);
 
         timeout := next_timeout_ms();
-        fds: [5] pollfd;
+        fds: [6] pollfd;
         fds[0] = .{fd = wl_fd, events = POLLIN};
         fds[1] = .{fd = sys_wake_fd, events = POLLIN};
         fds[2] = .{fd = ifx ipc_fd >= 0 then ipc_fd else -1, events = POLLIN};
         fds[3] = .{fd = auth_wake_fd, events = POLLIN};
         fds[4] = .{fd = img_wake_fd, events = POLLIN};
-        n := poll(fds.data, 5, timeout);
+        fds[5] = .{fd = shot_wake_fd, events = POLLIN};
+        n := poll(fds.data, 6, timeout);
         if n < 0 && errno() != EINTR { wl_display_cancel_read(wl.display); break; }
         if fds[0].revents & POLLIN {
             if wl_display_read_events(wl.display) < 0 { log_err("wayland connection lost"); break; }
@@ -298,6 +310,7 @@ main :: () {
         if fds[1].revents & POLLIN on_sys_wake();
         if fds[3].revents & POLLIN auth_on_result();
         if fds[4].revents & POLLIN img_on_wake();
+        if fds[5].revents & POLLIN shot_on_wake();
         if ipc_fd >= 0 && (fds[2].revents & (POLLIN | POLLHUP)) ipc_on_readable();
         timers_tick();
         reset_temporary_storage();
@@ -314,6 +327,7 @@ next_timeout_ms :: () -> s32 {
     if tooltip_deadline > 0 deadline = min(deadline, tooltip_deadline);
     if overview.pending deadline = min(deadline, overview.pending_since + OV_CAPTURE_TIMEOUT + 1);
     if overview.surface && overview.closing deadline = min(deadline, overview.closed_at + 140 * motion_slowmo);
+    shd := shot_next_deadline();    if shd > 0 deadline = min(deadline, shd);
     sd := settings_next_deadline(); if sd > 0 deadline = min(deadline, sd);
     pd := prefs_next_deadline();    if pd > 0 deadline = min(deadline, pd);
     r := key_repeat_tick();

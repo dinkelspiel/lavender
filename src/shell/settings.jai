@@ -800,6 +800,7 @@ Sc_Action :: struct { command: string; label: string; }
 SC_ACTIONS :: Sc_Action.[
     .{"overview", "Overview and app search"}, .{"settings", "Settings"}, .{"exec-terminal", "Open terminal"},
     .{"exec-launcher", "App launcher"}, .{"lock", "Lock screen"},
+    .{"screenshot", "Screenshot of an area"}, .{"screenshot screen", "Screenshot of the screen"},
     .{"close", "Close window"}, .{"fullscreen", "Fullscreen"}, .{"float", "Float / tile window"}, .{"togglesplit", "Toggle split direction"},
     .{"focus left", "Focus window left"}, .{"focus right", "Focus window right"}, .{"focus up", "Focus window above"}, .{"focus down", "Focus window below"},
     .{"move left", "Move window left"}, .{"move right", "Move window right"}, .{"move up", "Move window up"}, .{"move down", "Move window down"},

@@ -18,6 +18,10 @@ echo "== headless overview"
 out=$(./scripts/headless.sh tests/e2e/overview2.sh 2>&1); rc=$?
 echo "$out" | grep -E "  ok|  FAIL|errors in"
 if [[ $rc -ne 0 ]] || echo "$out" | grep -q "  FAIL"; then echo "check: OVERVIEW E2E FAILED (see build/shots/compositor.log)"; exit 1; fi
+echo "== headless screenshot"
+out=$(./scripts/headless.sh tests/e2e/screenshot.sh 2>&1); rc=$?
+echo "$out" | grep -E "  ok|  FAIL|errors in"
+if [[ $rc -ne 0 ]] || echo "$out" | grep -q "  FAIL"; then echo "check: SCREENSHOT E2E FAILED (see build/shots/compositor.log)"; exit 1; fi
 echo "== headless lock screen + login screen"
 out=$(./scripts/headless.sh tests/e2e/lock.sh 2>&1); rc=$?
 out2=$(GREETER=1 ./scripts/headless.sh tests/e2e/greeter.sh 2>&1); rc2=$?

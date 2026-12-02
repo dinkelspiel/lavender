@@ -54,6 +54,17 @@ run_command :: (line_in: string) -> string {
             ipc_broadcast_event(tprint("{\"event\":\"overview\",\"action\":%}", json_str(a)));
             return OK;
 
+        case "screenshot";
+            // the shell freezes the screen, draws the selection and saves/copies the result: `screenshot [area|screen]`
+            m := ifx arg then arg else "area";
+            if m != "area" && m != "screen" return err("usage: screenshot [area|screen]");
+            if greeter_mode return err("not available on the login screen");
+            // name the output: the shell's cached focus goes stale when only the cursor moved to another monitor
+            fo := focused_output();
+            ipc_broadcast_event(tprint("{\"event\":\"screenshot\",\"mode\":%,\"output\":%}", json_str(m),
+                                       json_str(ifx fo then to_string(fo.wlr.name) else "")));
+            return OK;
+
         case "focus-window";
             v := view_by_id(cast(u32) parse_int(arg));
             if !v || !v.win return err("no such window");
@@ -234,6 +245,35 @@ run_command :: (line_in: string) -> string {
             process_button(cast(u32) now, btn, true);
             wlr_seat_pointer_notify_frame(server.seat);
             process_button(cast(u32) now + 1, btn, false);
+            wlr_seat_pointer_notify_frame(server.seat);
+            return OK;
+
+        case "pointer-drag";
+            // tests: left-button drag from (x0, y0) to (x1, y1) in 8 motion steps; `hold` keeps the button down
+            // (finish with `pointer-release`)
+            parts := split(arg, " ",, temp);
+            if parts.count < 4 return err("pointer-drag <x0> <y0> <x1> <y1> [hold]");
+            x0, y0 := parse_float(parts[0]), parse_float(parts[1]);
+            x1, y1 := parse_float(parts[2]), parse_float(parts[3]);
+            t := cast(u32) now;
+            wlr_cursor_warp_closest(server.cursor, null, x0, y0);
+            process_cursor_motion(t);
+            wlr_seat_pointer_notify_frame(server.seat);
+            process_button(t, BTN_LEFT, true);
+            wlr_seat_pointer_notify_frame(server.seat);
+            for i: 1..8 {
+                k := i / 8.0;
+                wlr_cursor_warp_closest(server.cursor, null, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k);
+                process_cursor_motion(t + xx i);
+                wlr_seat_pointer_notify_frame(server.seat);
+            }
+            if parts.count > 4 && parts[4] == "hold" return OK;
+            process_button(t + 9, BTN_LEFT, false);
+            wlr_seat_pointer_notify_frame(server.seat);
+            return OK;
+
+        case "pointer-release";
+            process_button(cast(u32) now, BTN_LEFT, false);
             wlr_seat_pointer_notify_frame(server.seat);
             return OK;
 

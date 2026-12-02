@@ -121,3 +121,4 @@ decode_cover :: (path: string, dw_in: int, dh_in: int) -> [] u8, s32, s32 {
 }
 
 #import "Thread";
+#import "stb_image_write";

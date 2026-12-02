@@ -23,6 +23,7 @@ Surface :: struct {
     closing:       bool;
     reap:          bool;         // owner asked for destruction after its exit motion
     owner:         *void;        // e.g. the Output_Info of a desktop dashboard
+    cursor_shape:  u32;          // fixed cursor while over this surface (WP_CURSOR_SHAPE_*), 0 = default / pointer on clickables
     build:         (s: *Surface);
     // global transform for open/close motion
     opacity:       float = 1;
@@ -67,7 +68,7 @@ Wl :: struct {
     pointer_serial: u32;
     last_button_serial: u32;
     keyboard_surface: *Surface;
-    cursor_is_pointer: bool;
+    cursor_shape: u32;          // shape last sent to the compositor
 
     xkb_ctx:    *xkb_context;
     keymap:     *xkb_keymap;
@@ -180,9 +181,11 @@ surface_render :: (s: *Surface) {
 }
 
 set_cursor :: (pointer_shape: bool) {
-    if !wl.cursor_shape_dev || wl.cursor_is_pointer == pointer_shape return;
-    wl.cursor_is_pointer = pointer_shape;
-    wp_cursor_shape_device_v1_set_shape(wl.cursor_shape_dev, wl.pointer_serial, ifx pointer_shape then WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER else WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
+    shape := ifx pointer_shape then WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER else WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+    if wl.pointer_surface && wl.pointer_surface.cursor_shape shape = wl.pointer_surface.cursor_shape;
+    if !wl.cursor_shape_dev || wl.cursor_shape == shape return;
+    wl.cursor_shape = shape;
+    wp_cursor_shape_device_v1_set_shape(wl.cursor_shape_dev, wl.pointer_serial, shape);
 }
 
 // ---------------------------------------------------------------- layer surface (sidebar)
@@ -292,6 +295,7 @@ registry_listener := wl_registry_listener.{
                 wallpaper_destroy(o);
                 if settings.output == o settings.output = null;
                 if overview.output == o overview.output = null;
+                if shot.output == o shot_output_removed();
                 wl_output_destroy(o.wl);
                 free(o.name);
                 free(o);
@@ -421,7 +425,7 @@ pointer_listener := wl_pointer_listener.{
             wl.pointer_serial = serial;
             s := find_surface(surf);
             wl.pointer_surface = s;
-            wl.cursor_is_pointer = true;   // force a set_shape
+            wl.cursor_shape = 0;   // force a set_shape
             set_cursor(false);
             if s { s.ui.mx = wl_fixed_to_float(x); s.ui.my = wl_fixed_to_float(y); s.ui.inside = true; s.dirty = true; }
             on_pointer_change(s);
@@ -442,6 +446,7 @@ pointer_listener := wl_pointer_listener.{
             s.ui.mx = wl_fixed_to_float(x);
             s.ui.my = wl_fixed_to_float(y);
             s.dirty = true;
+            if s == shot.surface shot_pointer_motion(s.ui.mx, s.ui.my);
             on_pointer_change(s);
         }
     },
@@ -449,6 +454,7 @@ pointer_listener := wl_pointer_listener.{
         push_context shell_ctx {
             if state == WL_POINTER_BUTTON_STATE_PRESSED wl.last_button_serial = serial;
             s := wl.pointer_surface;
+            if s && s == shot.surface { shot_pointer_button(button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
             if !s || button != 0x110 return;
             if state == WL_POINTER_BUTTON_STATE_PRESSED { s.ui.down = true; s.ui.pressed = true; }
             else { s.ui.down = false; s.ui.released = true; }

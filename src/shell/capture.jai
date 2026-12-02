@@ -1,5 +1,7 @@
-// Screen capture for the overview backdrop: wlr-screencopy → CPU downscale + blur → lilac Image.
-// The blur is done on a ~1/10 size image; bilinear sampling when it is stretched back to full screen does the rest.
+// Screen capture: wlr-screencopy of one output.
+//   capture_output_blurred — overview backdrop: CPU downscale + blur → lilac Image (blurred at ~1/10 size; bilinear
+//                            sampling when it is stretched back to full screen does the rest)
+//   capture_output_rgba    — screenshots: the full-resolution frame as top-down RGBA pixels
 
 Capture :: struct {
     frame:   *zwlr_screencopy_frame_v1;
@@ -10,6 +12,7 @@ Capture :: struct {
     format:  u32;
     y_invert: bool;
     done:    (img: *Image);      // called with the blurred image (or null on failure)
+    done_rgba: (rgba: [] u8, w: s32, h: s32);   // full-resolution variant (empty on failure; the callee owns rgba)
 }
 
 capture: *Capture;
@@ -18,21 +21,44 @@ capture_output_blurred :: (output: *wl_output, done: (img: *Image)) {
     if capture || !wl.screencopy || !wl.shm || !output { done(null); return; }
     capture = New(Capture);
     capture.done = done;
-    capture.frame = zwlr_screencopy_manager_v1_capture_output(wl.screencopy, 0, output);
-    zwlr_screencopy_frame_v1_add_listener(capture.frame, *capture_listener, capture);
+    capture_start(output);
 }
 
-#scope_file
+capture_output_rgba :: (output: *wl_output, done: (rgba: [] u8, w: s32, h: s32)) {
+    if capture || !wl.screencopy || !wl.shm || !output { done(.[], 0, 0); return; }
+    capture = New(Capture);
+    capture.done_rgba = done;
+    capture_start(output);
+}
 
-capture_finish :: (img: *Image) {
+// Drop an in-flight full-resolution capture (screenshot cancelled or timed out) so the slot frees up.
+capture_abort_rgba :: () {
+    if !capture || !capture.done_rgba return;
     c := capture;
     capture = null;
     if c.frame zwlr_screencopy_frame_v1_destroy(c.frame);
     if c.buffer wl_buffer_destroy(c.buffer);
     if c.data munmap(c.data, xx c.size);
-    done := c.done;
     free(c);
-    done(img);
+}
+
+#scope_file
+
+capture_start :: (output: *wl_output) {
+    capture.frame = zwlr_screencopy_manager_v1_capture_output(wl.screencopy, 0, output);
+    zwlr_screencopy_frame_v1_add_listener(capture.frame, *capture_listener, capture);
+}
+
+capture_finish :: (img: *Image, rgba: [] u8 = .[], w: s32 = 0, h: s32 = 0) {
+    c := capture;
+    capture = null;
+    if c.frame zwlr_screencopy_frame_v1_destroy(c.frame);
+    if c.buffer wl_buffer_destroy(c.buffer);
+    if c.data munmap(c.data, xx c.size);
+    done, done_rgba := c.done, c.done_rgba;
+    free(c);
+    if done_rgba done_rgba(rgba, w, h);
+    else done(img);
 }
 
 capture_listener := zwlr_screencopy_frame_v1_listener.{
@@ -61,7 +87,8 @@ capture_listener := zwlr_screencopy_frame_v1_listener.{
     ready = (data: *void, f: *zwlr_screencopy_frame_v1, a: u32, b: u32, c_: u32) #c_call {
         push_context shell_ctx {
             c := cast(*Capture) data;
-            capture_finish(blur_to_image(c));
+            if c.done_rgba { px, w, h := to_rgba(c); capture_finish(null, px, w, h); }
+            else capture_finish(blur_to_image(c));
         }
     },
     failed = (data: *void, f: *zwlr_screencopy_frame_v1) #c_call {
@@ -77,6 +104,24 @@ capture_listener := zwlr_screencopy_frame_v1_listener.{
         }
     },
 };
+
+// wl_shm XRGB/ARGB8888 are B,G,R,A in memory; XBGR/ABGR8888 ('XB24'/'AB24') are R,G,B,A.
+to_rgba :: (c: *Capture) -> [] u8, s32, s32 {
+    if !c.data || c.w <= 0 || c.h <= 0 return .[], 0, 0;
+    out := NewArray(c.w * c.h * 4, u8);
+    swap := c.format == 0 || c.format == 1;
+    for y: 0..c.h-1 {
+        row := ifx c.y_invert then c.h - 1 - y else y;
+        src := c.data + row * c.stride;
+        dst := out.data + y * c.w * 4;
+        if swap {
+            for x: 0..c.w-1 { dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = 255; src += 4; dst += 4; }
+        } else {
+            for x: 0..c.w-1 { dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = 255; src += 4; dst += 4; }
+        }
+    }
+    return out, c.w, c.h;
+}
 
 BLUR_DIV :: 10;
 

@@ -644,5 +644,15 @@
       "tests/e2e/settings.sh: record SUPER+T for the terminal \u2192 written + works after reload; conflict with SUPER+Q \u2192 Replace; add a custom command on SUPER+Y; Reset all \u2192 defaults live"
     ],
     "passes": true
+  },
+  {
+    "id": "shell-screenshot",
+    "category": "shell",
+    "description": "Screenshots: Print / SUPER+SHIFT+S (rebindable in Settings \u2192 Shortcuts) freezes the screen with a crosshair cursor; dragging draws an accent-outlined selection with dimmed surroundings and a size readout; on release the area is saved as PNG to ~/Pictures/Screenshots (XDG pictures dir) and copied to the clipboard, confirmed by a toast. SHIFT+Print captures the whole screen; Esc / right click cancel",
+    "steps": [
+      "tests/e2e/screenshot.sh: lavenderctl screenshot \u2192 hint overlay; Esc saves nothing; a plain click saves nothing; pointer-drag 300,200 \u2192 700,450 \u2192 400\u00d7250 PNG in $LAVENDER_SCREENSHOT_DIR and wl-paste --list-types has image/png; toast with thumbnail; screenshot screen saves the whole output",
+      "build/shots/screenshot-selecting.png and screenshot-toast.png show the selection and the toast"
+    ],
+    "passes": true
   }
 ]

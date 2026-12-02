@@ -32,6 +32,7 @@ Sources: emilkowal.ski/ui/great-animations, /7-practical-animation-tips, /you-do
 | Window open | 160 ms fade plus 8 px rise (the frame fades with it); reflow glide 180 ms |
 | Settings dialog | in 160 ms (backdrop fade, opacity + scale 0.96 → 1) / out 120 ms; page switches, search filtering and ↑/↓ are instant |
 | Wallpaper change | 260 ms ease-out crossfade (rare action) |
+| Screenshot overlay | dim in 150 ms / out 120 ms; selection follows the pointer 1:1 (no tween); toast in 150 ms (opacity, scale 0.96 → 1), held 2.4 s, out 120 ms; Esc / right-click cancel instantly |
 
 ## Duration
 - UI motion stays **under 300 ms**: tooltip 125 ms, popover open 150 ms and close 100 ms, page or workspace switch 180 ms, window reflow 180 ms, window open 160 ms, switch thumb 150 ms.

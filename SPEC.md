@@ -113,6 +113,17 @@ These follow the motion skill. All of them can be turned off with `animations = 
   - Arrow keys move the selection instantly; Enter or click launches.
 - **Launch placement:** `exec` records the process session of each launch. The first windows of that session open on the workspace and page where they were launched, even if you move elsewhere before they map.
 
+### Screenshots (Print, SUPER+SHIFT+S)
+- **Trigger:** `screenshot [area|screen]` broadcasts `{"event":"screenshot","mode":...}`. Print and SUPER+SHIFT+S select an area and SHIFT+Print takes the whole screen. All of them can be rebound in Settings → Shortcuts.
+- **Selecting:** the shell freezes the focused output (wlr-screencopy, full resolution). It shows the frozen frame on an overlay layer surface with a crosshair cursor and a black 45 % dim.
+  - A hint pill at the top centre says "Drag to select an area", with `enter` for full screen and `esc` to cancel.
+  - Dragging cuts the selection out of the dim, draws a 2 px accent outline just outside it, and shows a mono size pill below it in physical px.
+  - A click without a drag selects nothing. Esc or a right click cancels, and a lock request cancels too.
+- **Result:** on release the area is cropped in physical pixels and the frozen frame is dropped. A worker thread writes the PNG to `<XDG_PICTURES_DIR>/Screenshots/Screenshot From YYYY-MM-DD HH-MM-SS.png`, falling back to `~/Pictures`, and adds a ` (n)` suffix on collision. It then runs `wl-copy --type image/png`. `$LAVENDER_SCREENSHOT_DIR` overrides the folder (tests).
+- **Toast:** a bottom-centre card with a thumbnail, "Screenshot saved" and "Copied to clipboard · ~/Pictures/Screenshots", or a destructive "Screenshot failed" variant. The surface passes all input through.
+- **Motion:** the dim fades in over 150 ms. The selection follows the pointer 1:1. After the capture the dim fades out over 120 ms around the kept area. The toast comes in over 150 ms (opacity, scale 0.96 → 1), holds 2.4 s and leaves over 120 ms. Cancelling is instant.
+- **Limit:** only the focused output is captured.
+
 ### Lock screen (SUPER+L) and login screen
 - **Same design as the overview:** blurred screen (lock) or a static ambient lavender glow (login, nothing to blur yet), 58 % dim, centred clock, avatar, a hero password field (the same `hero_field` component as the overview search) and a status line. Content fades in 160 ms from 0.98; the backdrop is opaque from the first frame. A wrong password shakes the field (decaying, 320 ms) and turns it destructive.
 - **Lock (ext-session-lock-v1):**
@@ -166,8 +177,8 @@ These follow the motion skill. All of them can be turned off with `animations = 
   - **Windows and processes**: `exec <cmd>`, `close`, `fullscreen`, `float`, `togglesplit`
   - **Queries**: `get-state`, `get-windows` (boxes for tests)
   - **Testing**: `gesture-sim <dx> <dy> [ms]` (a synthetic swipe), `dispatch <bind-name>`
-  - **Session**: `reload` (then broadcasts `{"event":"config"}`), `quit`, `lock`, `overview [open|close|toggle]`, `settings [page|close]`
-  - **Testing**: `pointer-move x y`, `pointer-click x y [right]`, `pointer-scroll x y dy`, `debug-output add|remove` (headless)
+  - **Session**: `reload` (then broadcasts `{"event":"config"}`), `quit`, `lock`, `overview [open|close|toggle]`, `settings [page|close]`, `screenshot [area|screen]`
+  - **Testing**: `pointer-move x y`, `pointer-click x y [right]`, `pointer-drag x0 y0 x1 y1 [hold]`, `pointer-release`, `pointer-scroll x y dy`, `debug-output add|remove` (headless)
 
 ## 8. Config
 
@@ -196,6 +207,8 @@ Default binds:
 | SUPER+SHIFT+R | reload |
 | SUPER+L | lock |
 | SUPER+comma | settings |
+| Print, SUPER+SHIFT+S | screenshot of an area |
+| SHIFT+Print | screenshot of the screen |
 
 ## 9. Supported protocols (compositor)
 

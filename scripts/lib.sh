@@ -45,6 +45,7 @@ export LAVENDER_SHELL_LAYOUT_DUMP=$XDG_RUNTIME_DIR/shell-layout.json
 export LAVENDER_NO_APP_THEME=1   # never run gsettings against the developer's own desktop
 export LAVENDER_NO_SESSION_ENV=1  # never point the developer's D-Bus/systemd activation env at a test compositor
 export LAVENDER_MIMEAPPS=$XDG_RUNTIME_DIR/mimeapps.list   # Settings → Default Apps writes here, not ~/.config
+export LAVENDER_SCREENSHOT_DIR=$XDG_RUNTIME_DIR/screenshots   # screenshots land here, not in ~/Pictures
 # ov_xy NAME → centre of an overview element (win<ID>, close<ID>) from the shell's overview dump
 ov_xy() { jq -r --arg n "$1" '.[$n] | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"' "$LAVENDER_SHELL_LAYOUT_DUMP.overview"; }
 

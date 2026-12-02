@@ -55,6 +55,8 @@ navigation:  workspace <n|next|prev>   page <n|next|prev>
 windows:     exec <cmd>   close   fullscreen   float   togglesplit
 query:       get-state   get-windows   subscribe   version
 testing:     gesture-sim <dx> <dy> [ms]   key <MODS+KEY>   pointer-move <x> <y>
-             pointer-click <x> <y> [left|right]   set slowmo <factor>   set animations <on|off>
+             pointer-click <x> <y> [left|right]   pointer-drag <x0> <y0> <x1> <y1> [hold]   pointer-release
+             set slowmo <factor>   set animations <on|off>
+shell:       overview   settings [page]   lock   screenshot [area|screen]
 session:     reload   quit
 END

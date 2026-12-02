@@ -99,6 +99,9 @@ default_binds :: (c: *Config) {
     add(M, "l", "lock");
     add(M|MOD_SHIFT, "r", "reload");
     add(M, "comma", "settings");
+    add(0, "print", "screenshot");
+    add(MOD_SHIFT, "print", "screenshot screen");
+    add(M|MOD_SHIFT, "s", "screenshot");
     add(0, "xf86audioraisevolume", "exec wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+");
     add(0, "xf86audiolowervolume", "exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-");
     add(0, "xf86audiomute", "exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle");
