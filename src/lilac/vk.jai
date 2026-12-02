@@ -391,11 +391,16 @@ pipeline_cache_path :: () -> string {
     return tprint("%/lavender/vk-pipeline-%-%-%.bin", base, formatInt(props.vendorID, base = 16), formatInt(props.deviceID, base = 16), props.driverVersion);
 }
 
+// SPIR-V next to the binary (build/shaders), in the installed share dir (/usr/local/share/lavender/shaders, see
+// scripts/install-host.sh), or in the source tree this was compiled from.
 read_shader :: (name: string) -> string {
-    path := tprint("%../../build/shaders/%", #filepath, name);
-    data, ok := read_entire_file(path);
-    assert(ok, "missing shader % (run ./build.sh)", path);
-    return data;
+    for dir: string.[tprint("%shaders", exe_dir()), tprint("%/shaders", asset_dir()), tprint("%../../build/shaders", #filepath)] {
+        path := tprint("%/%", dir, name);
+        data, ok := read_entire_file(path, log_errors = false);
+        if ok return data;
+    }
+    assert(false, "missing shader % (run ./build.sh)", name);
+    return "";
 }
 
 #scope_export
