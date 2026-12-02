@@ -28,6 +28,19 @@ The first run takes about 5 minutes. It downloads Arch Linux, provisions a VM wi
 
 To get the Super key inside the QEMU window, press **Ctrl+Alt+G** and accept GNOME's "inhibit shortcuts" prompt. See `vm/README.md` for headless mode, ssh, screenshots and credentials (`lavender`/`lavender`).
 
+## Install on your own computer (Arch)
+
+```sh
+scripts/install-local.sh --dry-run   # show every step, change nothing
+scripts/install-local.sh             # packages, release build, install, lavender login screen, reboot
+scripts/install-local.sh --revert    # back to the previous display manager (e.g. GDM)
+```
+
+Run it as your normal user (it uses sudo), with the Jai compiler in `~/jai` (or `JAI=/path/to/jai-linux`). It replaces
+the active display manager (GDM) with greetd running lavender's login screen; GDM, Hyprland and their configs stay
+installed. lavender also appears in GDM's session menu. If the login screen fails three times in a row, greetd falls
+back to a text login that starts Hyprland. From a TTY (Ctrl+Alt+F2), `--revert` always gets you back.
+
 ## Build
 
 ```sh
